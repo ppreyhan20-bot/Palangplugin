@@ -10,12 +10,13 @@
 #include <SLES/OpenSLES_Android.h>
 #include "suara.h"
 
-MYMOD(com.palang.gtasa, Suara Palang, 1.1, Derail)
+MYMOD(com.palang.gtasa, Suara Palang, 1.2, Derail)
 
 #define DIR_MODS "/sdcard/Android/data/com.rockstargames.gtasa/mods/"
 #define AT(p, T, off) (*(T*)((uintptr_t)(p) + (off)))
 
-static float jarakBel = 40.0f;
+static float jarakBel = 80.0f;
+static float detikTahan = 10.0f; // terus diulang selama ini setelah kereta menjauh
 static std::atomic<uint32_t> lastNear(0);
 static std::atomic<bool> ringing(false);
 static SLAndroidSimpleBufferQueueItf queue;
@@ -39,7 +40,7 @@ static uint32_t NowMs()
 
 static void BellDone(SLAndroidSimpleBufferQueueItf q, void*)
 {
-    if(NowMs() - lastNear < 500) (*q)->Enqueue(q, bel, sizeof(bel));
+    if(NowMs() - lastNear < detikTahan * 1000) (*q)->Enqueue(q, bel, sizeof(bel));
     else ringing = false;
 }
 
@@ -92,7 +93,11 @@ static void CheckBell(void* train)
     if(!dicoba) { dicoba = true; siap = InitBell(); Log(siap ? "audio siap" : "audio mati"); }
     if(!siap) return;
     lastNear = NowMs();
-    if(!ringing.exchange(true)) (*queue)->Enqueue(queue, bel, sizeof(bel));
+    if(!ringing.exchange(true))
+    {
+        if((*queue)->Enqueue(queue, bel, sizeof(bel)) == SL_RESULT_SUCCESS) Log("mulai bunyi");
+        else { ringing = false; Log("GAGAL memutar"); }
+    }
 }
 
 DECL_HOOKv(TrainProcess, void* self)
@@ -107,7 +112,11 @@ ON_MOD_LOAD()
     if(f)
     {
         char line[64];
-        while(fgets(line, sizeof(line), f)) sscanf(line, "bel=%f", &jarakBel);
+        while(fgets(line, sizeof(line), f))
+        {
+            sscanf(line, "bel=%f", &jarakBel);
+            sscanf(line, "tahan=%f", &detikTahan);
+        }
         fclose(f);
     }
     void* h = aml->GetLibHandle("libGTASA.so");
@@ -119,5 +128,5 @@ ON_MOD_LOAD()
     if(!vt || !proc || !PlayerPed || !PlayerVehicle) { Log("GAGAL: simbol tidak ada"); return; }
     trainVtbl = vt + 8;
     HOOK(TrainProcess, proc);
-    Log("palang aktif v2");
+    Log("palang aktif v3");
 }
